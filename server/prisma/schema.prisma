@@ -1,0 +1,233 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  family
+  community
+  admin
+  police
+}
+
+enum UserStatus {
+  Active
+  Suspended
+}
+
+model User {
+  id           String     @id @default(uuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         UserRole
+  status       UserStatus @default(Active)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  submittedCases     MissingCase[]       @relation("FamilySubmittedCases")
+  sightings          Sighting[]          @relation("CommunitySightings")
+  alertPreferences   AlertPreference[]
+  notifications      Notification[]
+  policeAssignments  PoliceAssignment[]  @relation("AssignedOfficer")
+  caseUpdates        CaseUpdate[]
+  investigationNotes InvestigationNote[]
+  auditLogs          AuditLog[]
+
+  @@index([role, status])
+}
+
+model MissingCase {
+  id           String @id @default(uuid())
+  caseCode     String @unique
+  familyUserId String
+  familyUser   User   @relation("FamilySubmittedCases", fields: [familyUserId], references: [id], onDelete: Cascade)
+
+  // Public-eligible fields (exposed ONLY after Police verification)
+  personName      String
+  age             Int
+  isMinor         Boolean @default(false)
+  isVulnerable    Boolean @default(false)
+  lastSeenDate    String
+  city            String
+  approximateArea String
+  areaNote        String  @default("") @db.VarChar(255)
+  description     String  @db.Text
+  photoAuthorized Boolean @default(false)
+
+  // Workflow & verification state
+  status                   String  @default("Submitted")
+  flagged                  Boolean @default(false)
+  forwardedToPolice        Boolean @default(false)
+  policeVerified           Boolean @default(false)
+  policeVerificationStatus String  @default("Not Forwarded")
+
+  // Private family & police reference fields (NEVER exposed publicly)
+  contactPhone       String
+  homeAddress        String @db.Text
+  firReference       String
+  policeStation      String @default("")
+  correctionRequests Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  photos            CasePhoto[]
+  documents         CaseDocument[]
+  sightings         Sighting[]
+  policeAssignments PoliceAssignment[]
+  updates           CaseUpdate[]
+  internalNotes     InvestigationNote[]
+  notifications     Notification[]
+
+  @@index([familyUserId])
+  @@index([status, policeVerified])
+  @@index([city, approximateArea])
+}
+
+model CasePhoto {
+  id          String      @id @default(uuid())
+  caseId      String
+  missingCase MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  fileName    String
+  storagePath String
+  mimeType    String
+  sizeBytes   Int
+  createdAt   DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+model CaseDocument {
+  id           String      @id @default(uuid())
+  caseId       String
+  missingCase  MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  documentType String      @default("FIR")
+  fileName     String
+  storagePath  String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+model Sighting {
+  id             String      @id @default(uuid())
+  sightingCode   String      @unique
+  caseId         String
+  missingCase    MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  reporterUserId String
+  reporter       User        @relation("CommunitySightings", fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  sightingDate    String
+  sightingTime    String
+  city            String
+  approximateArea String
+  landmarkNote    String @default("") @db.VarChar(255)
+  observation     String @db.Text
+  status          String @default("Pending Review")
+  reviewNote      String @default("") @db.VarChar(500)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  photos SightingPhoto[]
+
+  @@index([caseId])
+  @@index([reporterUserId])
+  @@index([status])
+}
+
+model SightingPhoto {
+  id          String   @id @default(uuid())
+  sightingId  String
+  sighting    Sighting @relation(fields: [sightingId], references: [id], onDelete: Cascade)
+  fileName    String
+  storagePath String
+  mimeType    String
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+
+  @@index([sightingId])
+}
+
+model AlertPreference {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city      String
+  areas     Json
+  updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id          String       @id @default(uuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  caseId      String?
+  missingCase MissingCase? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  title       String
+  message     String       @db.Text
+  read        Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+
+  @@index([userId, read])
+}
+
+model PoliceAssignment {
+  id           String      @id @default(uuid())
+  caseId       String
+  missingCase  MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  policeUserId String
+  policeUser   User        @relation("AssignedOfficer", fields: [policeUserId], references: [id], onDelete: Cascade)
+  assignedAt   DateTime    @default(now())
+
+  @@unique([caseId, policeUserId])
+  @@index([policeUserId])
+}
+
+model CaseUpdate {
+  id          String      @id @default(uuid())
+  caseId      String
+  missingCase MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId    String?
+  author      User?       @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorRole  String
+  message     String      @db.Text
+  createdAt   DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+model InvestigationNote {
+  id          String      @id @default(uuid())
+  caseId      String
+  missingCase MissingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  text        String      @db.Text
+  createdAt   DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  auditCode String   @unique
+  category  String
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName String
+  actorRole String
+  action    String
+  targetId  String
+  details   String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([category, createdAt])
+}

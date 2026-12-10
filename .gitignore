@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Environment variables (never commit secrets or database passwords)
+.env
+server/.env
+client/.env
+
+# Production builds
+client/dist/
+dist/
+
+# Private uploaded files (FIR documents & photos)
+server/uploads/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
